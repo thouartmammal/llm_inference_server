@@ -52,6 +52,75 @@ metrics such as `llm_gateway_time_to_first_token_seconds`,
 `llm_gateway_inter_token_latency_seconds`, `llm_scheduler_queue_depth`,
 `llm_scheduler_batch_size`, and `llm_scheduler_worker_rpc_seconds`.
 
+## Runpod GPU Pod
+
+Use a Runpod PyTorch GPU Pod with an NVIDIA GPU, an SSH public key, and full
+SSH access over exposed TCP port 22. The template must provide CUDA-enabled
+PyTorch; install Go 1.27.1 or newer as required by `go.mod`. Check the
+Pod's hourly and storage charges before starting it. Keep ports 50051 and
+8080 out of the Pod's exposed TCP ports. For private access, do not expose
+8080 as an HTTP port either.
+
+Clone the repository into `/workspace` and ensure it contains your current
+changes, including `cmd/gateway/playground.html`. Then, in the Pod terminal:
+
+```bash
+cd /workspace/llm_inference_server
+./runpod.sh
+```
+
+The script installs the Python requirements and Accelerate into a cached
+virtual environment using the template's system PyTorch, verifies CUDA,
+builds the Go gateway, and starts both services. It binds the worker to
+`127.0.0.1:50051`, uses plaintext gRPC only over loopback, and configures
+continuous batching with size 4 and wait 50ms. It binds the gateway to
+`127.0.0.1:8080` by default. It waits for the worker's listening socket and
+the embedded playground; this is not an inference health check. An unexpected
+process exit stops both services. Press Ctrl-C to stop them.
+
+From a second terminal on your Mac, use the IP, port, and SSH key shown under
+the Pod's **SSH over exposed TCP** connection details:
+
+```bash
+ssh -N -L 127.0.0.1:8080:127.0.0.1:8080 -p <SSH_PORT> -i <SSH_KEY> root@<POD_IP>
+```
+
+Open `http://127.0.0.1:8080/` on the Mac. To verify actual inference, enter a
+prompt in the playground, or run this in the Pod:
+
+```bash
+curl -N http://127.0.0.1:8080/generate \
+  -H 'Content-Type: application/json' \
+  -d '{"prompt":"Explain a KV cache.","max_output_tokens":64}'
+```
+
+### Optional public access
+
+Public mode exposes the gateway on all Pod interfaces without authentication.
+Anyone with the URL can use the GPU and access `/metrics`. `/generate` is
+limited to four active requests and 10 accepted requests per rolling minute
+globally. Rejected requests receive HTTP 429; limits reset on process restart.
+
+```bash
+RUNPOD_PUBLIC=1 ./runpod.sh
+```
+
+Expose **HTTP** port 8080 in the Runpod Pod settings and use its HTTPS proxy
+URL. Do not expose TCP ports 8080 or 50051, and restrict Pod networking so
+untrusted clients cannot reach the gateway directly. The Pod-side HTTP
+connection is not encrypted, and the proxy URL itself is not authentication.
+Test streaming through the proxy before a demo; its timeout and buffering can
+affect long streams.
+The limits are per process, not a distributed quota or billing control.
+Use public mode only for a temporary demo, and stop the Pod when finished to
+avoid GPU charges; persistent storage may still incur charges.
+
+Python packages are not pinned, so a fresh install may differ from past
+benchmarks. This setup has not been validated on a Runpod GPU Pod.
+The existing root `compose.yaml` is not used by this script: it references
+Dockerfiles that are absent, configures gateway/worker networking
+inconsistently with their defaults, and does not start Prometheus or Grafana.
+
 ## Scheduler modes
 
 Set `SCHEDULER_MODE` to `naive`, `static`, or `continuous`. The default is

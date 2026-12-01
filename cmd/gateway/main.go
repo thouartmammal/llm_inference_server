@@ -89,6 +89,10 @@ func main() {
 }
 
 func run() error {
+	publicAccess, err := publicAccessFromEnv()
+	if err != nil {
+		return err
+	}
 	workerTarget := os.Getenv("WORKER_TARGET")
 	if workerTarget == "" {
 		return fmt.Errorf("WORKER_TARGET must be set to the worker tunnel host:port")
@@ -195,13 +199,17 @@ func run() error {
 	mux.HandleFunc("/generate", app.generate)
 	mux.HandleFunc("/", playground)
 
+	var handler http.Handler = mux
+	if publicAccess != nil {
+		handler = publicAccess.protect(mux)
+	}
 	addr := os.Getenv("GATEWAY_ADDR")
 	if addr == "" {
 		addr = "127.0.0.1:8080"
 	}
 	server := &http.Server{
 		Addr:              addr,
-		Handler:           mux,
+		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	log.Printf("gateway listening on http://%s", addr)

@@ -442,10 +442,11 @@ def serve():
         SchedulerWorkerServicer(),
         server,
     )
-    if server.add_insecure_port(f"[::]:{GRPC_PORT}") == 0:
-        raise RuntimeError(f"could not bind gRPC server on port {GRPC_PORT}")
+    listen_addr = os.environ.get("WORKER_LISTEN_ADDR", f"[::]:{GRPC_PORT}")
+    if server.add_insecure_port(listen_addr) == 0:
+        raise RuntimeError(f"could not bind gRPC server on {listen_addr}")
     server.start()
-    print(f"gRPC server started and listening on port {GRPC_PORT}...", flush=True)
+    print(f"gRPC server started and listening on {listen_addr}...", flush=True)
     server.wait_for_termination()
 
 
