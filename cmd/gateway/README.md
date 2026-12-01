@@ -40,6 +40,12 @@ It listens on `127.0.0.1:8080` by default. Override this with `GATEWAY_ADDR`.
 `GET /healthz` is a process health check; it does not verify that the worker is
 reachable.
 
+Open `http://127.0.0.1:8080/` for the embedded inference playground. Its
+request metrics are measured in the browser, including network and buffering
+effects; generation rate is emitted tokens divided by total request time.
+Open another tab to submit a concurrent request. Stop cancels that tab's
+request.
+
 `GET /metrics` exposes Prometheus metrics for the gateway and scheduler path.
 The starter dashboard in `monitoring/grafana/dashboards/gateway.json` expects
 metrics such as `llm_gateway_time_to_first_token_seconds`,

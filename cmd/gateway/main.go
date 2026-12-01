@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/tls"
+	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -24,6 +25,9 @@ import (
 )
 
 const defaultMaxOutputTokens = 512
+
+//go:embed playground.html
+var playgroundHTML string
 
 type gateway struct {
 	worker          pb.SchedulerWorkerClient
@@ -189,6 +193,7 @@ func run() error {
 	mux.HandleFunc("/healthz", app.health)
 	mux.Handle("/metrics", app.telemetry().handler())
 	mux.HandleFunc("/generate", app.generate)
+	mux.HandleFunc("/", playground)
 
 	addr := os.Getenv("GATEWAY_ADDR")
 	if addr == "" {
@@ -204,6 +209,22 @@ func run() error {
 		return fmt.Errorf("serve HTTP gateway: %w", err)
 	}
 	return nil
+}
+
+func playground(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/" {
+		http.NotFound(w, r)
+		return
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if _, err := io.WriteString(w, playgroundHTML); err != nil {
+		log.Printf("write playground: %v", err)
+	}
 }
 
 func (g *gateway) health(w http.ResponseWriter, r *http.Request) {

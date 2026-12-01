@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Inference Playground</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #101318;
+      color: #e6e9ed;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { max-width: 1050px; margin: 0 auto; padding: 48px 24px 64px; }
+    header { margin-bottom: 32px; }
+    .eyebrow { color: #8fa4b3; font-size: 12px; font-weight: 650; letter-spacing: .1em; text-transform: uppercase; }
+    h1 { margin: 10px 0 8px; font-size: clamp(28px, 4vw, 36px); letter-spacing: -.035em; }
+    .description, .hint { color: #9da9b5; line-height: 1.5; }
+    .description { margin: 0; font-size: 15px; }
+    .workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+    .panel { min-width: 0; padding: 22px; background: #191e25; border: 1px solid #303944; border-radius: 10px; }
+    .panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+    h2 { margin: 0; font-size: 15px; font-weight: 650; }
+    label { display: block; margin: 0 0 8px; font-size: 13px; font-weight: 600; }
+    textarea, input { width: 100%; color: #edf1f4; background: #11161c; border: 1px solid #394550; border-radius: 6px; font: inherit; }
+    textarea { min-height: 200px; padding: 12px; line-height: 1.55; resize: vertical; }
+    input { width: 112px; padding: 9px 10px; }
+    textarea:focus, input:focus, button:focus-visible, a:focus-visible { outline: 2px solid #8cc7c0; outline-offset: 2px; }
+    .field { margin-top: 20px; }
+    .hint { margin: 7px 0 0; font-size: 12px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 24px; }
+    button { padding: 9px 15px; border: 1px solid #48545f; border-radius: 6px; background: #242d36; color: #e6e9ed; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+    button:hover:not(:disabled) { background: #303b45; }
+    button.primary { background: #a7d6cd; border-color: #a7d6cd; color: #11221f; }
+    button.primary:hover:not(:disabled) { background: #bee6de; }
+    button:disabled { opacity: .48; cursor: not-allowed; }
+    .status { display: inline-flex; align-items: center; gap: 7px; color: #b7c1ca; font-size: 12px; font-weight: 600; text-transform: capitalize; }
+    .status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #82909b; }
+    .status[data-state="generating"]::before { background: #86c9bd; }
+    .status[data-state="completed"]::before { background: #8bc69b; }
+    .status[data-state="error"]::before { background: #ef9b91; }
+    .response { min-height: 238px; padding: 14px; background: #11161c; border: 1px solid #303944; border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; font-size: 14px; }
+    .response:empty::before { content: "Generated text will appear here."; color: #788793; }
+    .error { margin: 12px 0 0; color: #f0aaa2; font-size: 13px; overflow-wrap: anywhere; }
+    .error:empty { display: none; }
+    .metrics { margin-top: 16px; }
+    .metrics-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+    .metrics-heading .hint { margin: 0; }
+    dl { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin: 20px 0 0; }
+    dt { color: #9da9b5; font-size: 12px; line-height: 1.4; }
+    dd { margin: 8px 0 0; font-size: 18px; font-variant-numeric: tabular-nums; }
+    footer { margin-top: 20px; color: #8f9daa; font-size: 12px; line-height: 1.5; }
+    a { color: #a7d6cd; }
+    @media (max-width: 700px) {
+      main { padding: 30px 16px 48px; }
+      .workspace { grid-template-columns: 1fr; }
+      dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div class="eyebrow">LLM inference server</div>
+      <h1>Inference Playground</h1>
+      <p class="description">Go gateway &rarr; gRPC &rarr; PyTorch worker. Stream a response and observe a single request.</p>
+    </header>
+
+    <div class="workspace">
+      <section class="panel" aria-labelledby="input-heading">
+        <div class="panel-heading"><h2 id="input-heading">Request</h2></div>
+        <form id="request-form">
+          <label for="prompt">Prompt</label>
+          <textarea id="prompt" placeholder="Ask a question about inference..." required></textarea>
+          <div class="field">
+            <label for="max-tokens">Maximum output tokens</label>
+            <input id="max-tokens" type="number" min="1" max="512" step="1" value="128" required>
+            <p class="hint">Between 1 and 512 tokens.</p>
+          </div>
+          <div class="actions">
+            <button id="generate" class="primary" type="submit">Generate</button>
+            <button id="stop" type="button" disabled>Stop</button>
+            <button id="clear" type="button">Clear</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="panel" aria-labelledby="response-heading">
+        <div class="panel-heading">
+          <h2 id="response-heading">Response</h2>
+          <span id="status" class="status" data-state="idle" role="status">Idle</span>
+        </div>
+        <div id="response" class="response" aria-label="Generated response"></div>
+        <p id="error" class="error" role="alert"></p>
+      </section>
+    </div>
+
+    <section class="panel metrics" aria-labelledby="metrics-heading">
+      <div class="metrics-heading">
+        <h2 id="metrics-heading">Request metrics</h2>
+        <p class="hint">Client-observed, per request</p>
+      </div>
+      <dl>
+        <div><dt>Time to first token</dt><dd id="ttft">&mdash;</dd></div>
+        <div><dt>Generated tokens</dt><dd id="tokens">&mdash;</dd></div>
+        <div><dt>End-to-end latency</dt><dd id="latency">&mdash;</dd></div>
+        <div><dt>Avg. inter-token latency</dt><dd id="itl">&mdash;</dd></div>
+        <div><dt>Generation rate</dt><dd id="rate">&mdash;</dd></div>
+      </dl>
+      <p class="hint">Rate is tokens divided by elapsed request time, including time to first token. Network buffering can affect observed timings.</p>
+    </section>
+    <footer>For aggregate server metrics, see <a href="/metrics">Prometheus metrics</a>.</footer>
+  </main>
+  <script>
+    (() => {
+      const form = document.getElementById("request-form");
+      const prompt = document.getElementById("prompt");
+      const maxTokens = document.getElementById("max-tokens");
+      const generate = document.getElementById("generate");
+      const stop = document.getElementById("stop");
+      const clear = document.getElementById("clear");
+      const responseText = document.getElementById("response");
+      const errorText = document.getElementById("error");
+      const status = document.getElementById("status");
+      const ttft = document.getElementById("ttft");
+      const tokens = document.getElementById("tokens");
+      const latency = document.getElementById("latency");
+      const itl = document.getElementById("itl");
+      const rate = document.getElementById("rate");
+      let controller = null;
+
+      function setStatus(state) {
+        status.dataset.state = state;
+        status.textContent = state;
+      }
+
+      function reset() {
+        responseText.textContent = "";
+        errorText.textContent = "";
+        for (const metric of [ttft, tokens, latency, itl, rate]) metric.textContent = "—";
+      }
+
+      function setBusy(busy) {
+        generate.disabled = busy;
+        stop.disabled = !busy;
+        clear.disabled = busy;
+        prompt.disabled = busy;
+        maxTokens.disabled = busy;
+      }
+
+      clear.addEventListener("click", () => {
+        prompt.value = "";
+        reset();
+        setStatus("idle");
+        prompt.focus();
+      });
+
+      stop.addEventListener("click", () => {
+        if (controller) {
+          stop.disabled = true;
+          controller.abort();
+        }
+      });
+
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        if (controller) return;
+        if (!prompt.value.trim()) {
+          errorText.textContent = "Enter a prompt before generating.";
+          setStatus("error");
+          return;
+        }
+        if (!form.reportValidity()) return;
+
+        const request = { prompt: prompt.value, max_output_tokens: Number(maxTokens.value) };
+        controller = new AbortController();
+        const signal = controller.signal;
+        const startedAt = performance.now();
+        let firstTokenAt = null;
+        let lastTokenAt = null;
+        let tokenCount = 0;
+        let finished = false;
+        reset();
+        setBusy(true);
+        setStatus("generating");
+
+        function updateMetrics(now) {
+          const elapsed = now - startedAt;
+          latency.textContent = `${elapsed.toFixed(1)} ms`;
+          if (tokenCount > 0) {
+            ttft.textContent = `${(firstTokenAt - startedAt).toFixed(1)} ms`;
+            tokens.textContent = String(tokenCount);
+            rate.textContent = elapsed > 0 ? `${(tokenCount * 1000 / elapsed).toFixed(2)} tok/s` : "—";
+          }
+          if (tokenCount > 1) itl.textContent = `${((lastTokenAt - firstTokenAt) / (tokenCount - 1)).toFixed(1)} ms`;
+        }
+
+        function processLine(line) {
+          if (!line.trim()) return;
+          let record;
+          try {
+            record = JSON.parse(line);
+          } catch {
+            throw new Error("The server returned an invalid streaming response.");
+          }
+          if (record && typeof record.error === "string") throw new Error(record.error);
+          if (!record || typeof record.text !== "string" || typeof record.finished !== "boolean" ||
+              typeof record.token_id !== "number" || finished) {
+            throw new Error("The server returned an unexpected streaming event.");
+          }
+          const now = performance.now();
+          if (firstTokenAt === null) firstTokenAt = now;
+          lastTokenAt = now;
+          tokenCount++;
+          responseText.textContent = record.text;
+          finished = record.finished;
+          updateMetrics(now);
+        }
+
+        const timer = setInterval(() => updateMetrics(performance.now()), 250);
+        try {
+          const result = await fetch("/generate", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(request),
+            signal,
+          });
+          if (!result.ok) {
+            const detail = (await result.text()).trim();
+            throw new Error(`HTTP ${result.status}${detail ? `: ${detail}` : `: ${result.statusText}`}`);
+          }
+          if (!result.body) throw new Error("The browser could not read the response stream.");
+          const reader = result.body.getReader();
+          const decoder = new TextDecoder();
+          let pending = "";
+          while (true) {
+            const { value, done } = await reader.read();
+            pending += done ? decoder.decode() : decoder.decode(value, { stream: true });
+            let newline;
+            while ((newline = pending.indexOf("\n")) !== -1) {
+              processLine(pending.slice(0, newline));
+              pending = pending.slice(newline + 1);
+            }
+            if (done) break;
+          }
+          if (pending.trim()) processLine(pending);
+          if (!finished) throw new Error("The response ended before generation completed.");
+          setStatus("completed");
+        } catch (error) {
+          if (signal.aborted) {
+            setStatus("cancelled");
+          } else {
+            controller.abort();
+            errorText.textContent = error instanceof Error ? error.message : "Generation failed.";
+            setStatus("error");
+          }
+        } finally {
+          clearInterval(timer);
+          updateMetrics(performance.now());
+          controller = null;
+          setBusy(false);
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

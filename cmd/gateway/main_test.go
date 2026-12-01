@@ -375,3 +375,32 @@ func TestMetricsEndpointExposesGatewayAndSchedulerMetrics(t *testing.T) {
 		}
 	}
 }
+
+func TestPlaygroundRoute(t *testing.T) {
+	tests := []struct {
+		method string
+		path   string
+		status int
+	}{
+		{http.MethodGet, "/", http.StatusOK},
+		{http.MethodPost, "/", http.StatusMethodNotAllowed},
+		{http.MethodGet, "/unknown", http.StatusNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.method+" "+tt.path, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			playground(rec, httptest.NewRequest(tt.method, tt.path, nil))
+			if rec.Code != tt.status {
+				t.Fatalf("status = %d, want %d", rec.Code, tt.status)
+			}
+			if tt.status == http.StatusOK {
+				if got := rec.Header().Get("Content-Type"); got != "text/html; charset=utf-8" {
+					t.Fatalf("Content-Type = %q", got)
+				}
+				if !strings.Contains(rec.Body.String(), "Inference Playground") {
+					t.Fatal("playground page missing title")
+				}
+			}
+		})
+	}
+}
